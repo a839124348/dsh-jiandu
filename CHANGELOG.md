@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- 更新包改用 GitHub codeload tar.gz，一次下载全部文件，避免 API 限流
+- 更新检查在 GitHub API 限流时回退 jsDelivr 版本列表
+- 核星 UI 的更新提示通过隐藏 iframe 桥接，避开页面 CSP
+- 更新成功后提示“已更新”，并显示备份路径
+
 ## 0.3.0
 
 - 更新检查支持 `--apply`：检查到新版本后询问用户

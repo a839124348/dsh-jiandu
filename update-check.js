@@ -15,12 +15,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OWNER = 'a839124348';
 const REPO = 'dsh-jiandu';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+const CDN = `https://cdn.jsdelivr.net/gh/${OWNER}/${REPO}`;
 const FILES = ['index.js', 'package.json', 'install.js', 'update-check.js', 'README.md', 'LICENSE', 'CHANGELOG.md'];
 const REQUIRED = new Set(['index.js', 'package.json']);
 
@@ -68,12 +70,83 @@ async function fetchJson(url) {
   return res.json();
 }
 
+async function fetchCdn(relative, ref) {
+  const path = String(relative).split('/').map(encodeURIComponent).join('/');
+  const url = `${CDN}@${encodeURIComponent(ref)}/${path}`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'dsh-jiandu-update-check' } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`CDN HTTP ${res.status}`);
+  return res.text();
+}
+
+async function fetchCdnLatestVersion() {
+  const res = await fetch(`https://data.jsdelivr.com/v1/packages/gh/${OWNER}/${REPO}`, {
+    headers: { 'User-Agent': 'dsh-jiandu-update-check' },
+  });
+  if (!res.ok) throw new Error(`jsDelivr API HTTP ${res.status}`);
+  const data = await res.json();
+  const versions = Array.isArray(data.versions) ? data.versions.map((x) => String(x.version || '')) : [];
+  versions.sort((a, b) => compareVersions(b, a));
+  return versions[0] || '';
+}
+
+/** 极简 tar 读取器：只取普通文件，足够读 GitHub 的源码 tar.gz。 */
+function parseTar(buffer) {
+  const entries = new Map();
+  let offset = 0;
+  while (offset + 512 <= buffer.length) {
+    const header = buffer.subarray(offset, offset + 512);
+    if (header.every((b) => b === 0)) break;
+    const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
+    const sizeText = header.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim();
+    const size = Number.parseInt(sizeText, 8) || 0;
+    const type = String.fromCharCode(header[156] || 48);
+    const dataStart = offset + 512;
+    if (type === '0' || type === '\0' || type === '') {
+      entries.set(name, buffer.subarray(dataStart, dataStart + size));
+    }
+    offset = dataStart + Math.ceil(size / 512) * 512;
+  }
+  return entries;
+}
+
+async function downloadBundle(latest) {
+  const refs = [`refs/tags/v${latest}`, 'refs/heads/main'];
+  for (const ref of refs) {
+    const url = `https://codeload.github.com/${OWNER}/${REPO}/tar.gz/${ref}`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'dsh-jiandu-update-check' } });
+    if (!res.ok) continue;
+    const tar = gunzipSync(Buffer.from(await res.arrayBuffer()));
+    const entries = parseTar(tar);
+    const files = new Map();
+    for (const [name, data] of entries) {
+      const parts = name.split('/');
+      if (parts.length < 2) continue;
+      const relative = parts.slice(1).join('/');
+      if (FILES.includes(relative)) files.set(relative, data.toString('utf8'));
+    }
+    if (files.has('index.js') && files.has('package.json')) return files;
+  }
+  throw new Error('下载更新包失败');
+}
+
 export async function checkForUpdate(dir = __dirname) {
   const current = localVersion(dir);
-  const data = await fetchJson(`${API}/contents/package.json`);
-  if (!data || !data.content) throw new Error('远端 package.json 内容为空');
-  const remote = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
-  const latest = String(remote.version || '0.0.0');
+  let latest = '';
+  try {
+    const data = await fetchJson(`${API}/contents/package.json`);
+    if (!data || !data.content) throw new Error('远端 package.json 内容为空');
+    const remote = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+    latest = String(remote.version || '0.0.0');
+  } catch (_) {
+    // GitHub API 可能限流；用 jsDelivr 的版本列表兜底，避免 @main 缓存滞后。
+    latest = await fetchCdnLatestVersion();
+    if (!latest) {
+      const text = await fetchCdn('package.json', 'main');
+      if (text) latest = String(JSON.parse(text).version || '0.0.0');
+    }
+  }
+  if (!latest) throw new Error('读取远端版本失败');
   const cmp = compareVersions(current, latest);
   return {
     current,
@@ -82,19 +155,6 @@ export async function checkForUpdate(dir = __dirname) {
     localAhead: cmp > 0,
     url: `https://github.com/${OWNER}/${REPO}`,
   };
-}
-
-async function downloadFile(ref, relative) {
-  const data = await fetchJson(`${API}/contents/${encodeURIComponent(relative)}?ref=${encodeURIComponent(ref)}`);
-  if (!data) return null;
-  if (!data.content) throw new Error(`远端文件没有内容：${relative}`);
-  return Buffer.from(data.content, 'base64').toString('utf8');
-}
-
-async function resolveRef(latest) {
-  const tag = `v${latest}`;
-  const pkg = await fetchJson(`${API}/contents/package.json?ref=${encodeURIComponent(tag)}`);
-  return pkg ? tag : 'main';
 }
 
 function backupRoot(pluginDir, current, latest) {
@@ -114,16 +174,12 @@ function shouldSkipBackup(src) {
  */
 export async function applyUpdate(result, log = () => {}) {
   const pluginDir = __dirname;
-  const ref = await resolveRef(result.latest);
-  const remote = await Promise.all(FILES.map(async (relative) => {
-    const text = await downloadFile(ref, relative);
-    if (text === null) {
-      if (REQUIRED.has(relative)) throw new Error(`远端缺少必需文件：${relative}`);
-      return null;
-    }
-    return { relative, text };
-  }));
-  const files = remote.filter(Boolean);
+  const bundle = await downloadBundle(result.latest);
+  for (const relative of REQUIRED) {
+    if (!bundle.has(relative)) throw new Error(`更新包缺少必需文件：${relative}`);
+  }
+  const files = FILES.filter((relative) => bundle.has(relative))
+    .map((relative) => ({ relative, text: bundle.get(relative) }));
   const remotePkg = JSON.parse(files.find((x) => x.relative === 'package.json').text);
   if (String(remotePkg.version) !== String(result.latest)) {
     throw new Error(`远端版本不一致：期望 ${result.latest}，实际 ${remotePkg.version}`);

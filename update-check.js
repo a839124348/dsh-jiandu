@@ -90,6 +90,19 @@ async function fetchCdnLatestVersion() {
   return versions[0] || '';
 }
 
+async function fetchMainPackageVersion() {
+  const url = `https://codeload.github.com/${OWNER}/${REPO}/tar.gz/refs/heads/main`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'dsh-jiandu-update-check' } });
+  if (!res.ok) throw new Error(`codeload HTTP ${res.status}`);
+  const tar = gunzipSync(Buffer.from(await res.arrayBuffer()));
+  for (const [name, data] of parseTar(tar)) {
+    if (name.endsWith('/package.json')) {
+      return String(JSON.parse(data.toString('utf8')).version || '');
+    }
+  }
+  return '';
+}
+
 /** 极简 tar 读取器：只取普通文件，足够读 GitHub 的源码 tar.gz。 */
 function parseTar(buffer) {
   const entries = new Map();
@@ -134,16 +147,20 @@ export async function checkForUpdate(dir = __dirname) {
   const current = localVersion(dir);
   let latest = '';
   try {
-    const data = await fetchJson(`${API}/contents/package.json`);
-    if (!data || !data.content) throw new Error('远端 package.json 内容为空');
-    const remote = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
-    latest = String(remote.version || '0.0.0');
+    latest = await fetchMainPackageVersion();
   } catch (_) {
-    // GitHub API 可能限流；用 jsDelivr 的版本列表兜底，避免 @main 缓存滞后。
-    latest = await fetchCdnLatestVersion();
-    if (!latest) {
-      const text = await fetchCdn('package.json', 'main');
-      if (text) latest = String(JSON.parse(text).version || '0.0.0');
+    try {
+      const data = await fetchJson(`${API}/contents/package.json`);
+      if (!data || !data.content) throw new Error('远端 package.json 内容为空');
+      const remote = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+      latest = String(remote.version || '0.0.0');
+    } catch (_) {
+      // GitHub API 可能限流；用 jsDelivr 的版本列表兜底。
+      latest = await fetchCdnLatestVersion();
+      if (!latest) {
+        const text = await fetchCdn('package.json', 'main');
+        if (text) latest = String(JSON.parse(text).version || '0.0.0');
+      }
     }
   }
   if (!latest) throw new Error('读取远端版本失败');

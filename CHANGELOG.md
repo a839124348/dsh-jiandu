@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- 版本检查优先读取 codeload 的 main 分支包，完全绕开 GitHub API 限流
+- GitHub API 和 jsDelivr 仍作为后备
+
 ## 0.3.1
 
 - 更新包改用 GitHub codeload tar.gz，一次下载全部文件，避免 API 限流

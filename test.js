@@ -1,5 +1,6 @@
 import assert from 'node:assert';
 import { apply, patchSession, trimMessage, resolveConfig, TRIM_MARK } from './index.js';
+import { compareVersions } from './update-check.js';
 
 let pass = 0;
 const fail = [];
@@ -121,6 +122,13 @@ ok('apply 注册 pre-step', () => {
   const ctx = { on(name, fn) { if (name === 'agent/pre-step') listener = fn; } };
   apply(ctx, cfg);
   assert.equal(typeof listener, 'function');
+});
+
+ok('版本比较：相同 / 落后 / 领先', () => {
+  assert.equal(compareVersions('0.1.0', '0.1.0'), 0);
+  assert.equal(compareVersions('0.1.0', '0.2.0'), -1);
+  assert.equal(compareVersions('v0.2.0', '0.1.9'), 1);
+  assert.equal(compareVersions('1.0', '1.0.0'), 0);
 });
 
 console.log('\n' + pass + '/' + (pass + fail.length) + ' PASS');

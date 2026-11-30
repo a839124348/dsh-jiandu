@@ -37,21 +37,36 @@
 
 ## 检查更新
 
-简牍提供只读的版本检查：
+简牍提供“先检查、再询问、同意后备份更新”的流程：
 
 ```sh
-node update-check.js
-npm run update-check
-node update-check.js --json
+node update-check.js          # 只检查
+node update-check.js --apply  # 有新版本时询问，同意后下载并备份更新
 ```
 
-它读取 GitHub 仓库里的 `package.json` 版本，和本地版本比较，只打印结果，不修改任何文件。
+也可以用 npm 脚本：
 
-没有做自动更新，这是故意的：
+```sh
+npm run update-check
+```
 
-- 插件是通过本地路径 `insert` 进 profile 的，DSH 插件管理器不会自动升级它
-- 运行中的插件悄悄拉取并替换自己的代码，风险比收益大
-- 更新应该是一次明确动作：`git pull --ff-only`，或重新下载仓库，然后重启 DSH
+更新流程：
+
+1. 读取 GitHub 仓库里的 `package.json` 版本
+2. 发现新版本时，显示当前版本和最新版本，询问是否更新
+3. 同意后先备份到 `~/.dsh/jiandu-backups/<旧版本>-to-<新版本>-<时间>/`
+4. 从 GitHub 下载 `index.js`、`package.json` 等文件，校验后替换
+5. 任何一步失败都会回滚，原版本不动
+6. 更新完成提示重启 DSH，新 `index.js` 才会加载
+
+装了核星 UI 后，DSH 右下角会自动弹出更新提示：
+
+- **更新并备份**：执行上面的下载/备份/替换
+- **稍后**：本次不再提示这个版本
+
+也可以在 **插件 → 内置插件配置 → 工具结果裁剪** 页面手动检查和更新。
+
+DSH 插件管理器不会自动升级本地路径 `insert` 的插件；自动检查只负责提示，更新必须经过你确认。
 
 ## 安装
 

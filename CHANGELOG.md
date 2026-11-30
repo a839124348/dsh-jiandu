@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- 更新检查支持 `--apply`：检查到新版本后询问用户
+- 同意后从 GitHub 下载新文件，先备份到 `~/.dsh/jiandu-backups/`，再替换
+- 更新失败自动回滚；更新后提示重启 DSH
+- 核星 UI 增加更新提示和「更新并备份」按钮
+
 ## 0.2.0
 
 - 新增 `update-check.js` / `npm run update-check`：只读检查 GitHub 仓库版本

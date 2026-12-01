@@ -6,7 +6,7 @@
  *   node install.js --profile web           # dsh web
  *   node install.js --profile desktop       # 桌面端
  *   node install.js --dry-run               # 只打印要写入的内容
- *   node install.js --max-chars 6000 --head-chars 4000 --tail-chars 1500
+ *   node install.js --max-chars 20000 --head-chars 12000 --tail-chars 6000
  *
  * 只追加一段 `- insert:`，不改已有条目；写前备份；发现 id: tool-result-trim 已存在就停。
  */
@@ -42,9 +42,9 @@ function fail(message) {
 const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 const profilesDir = path.join(dshHome, 'profiles');
 const wanted = String(arg('--profile', '')).trim();
-const maxChars = positiveInt(arg('--max-chars', '6000'), 6000);
-const headChars = positiveInt(arg('--head-chars', '4000'), 4000);
-const tailChars = positiveInt(arg('--tail-chars', '1500'), 1500);
+const maxChars = positiveInt(arg('--max-chars', '20000'), 20000);
+const headChars = positiveInt(arg('--head-chars', '12000'), 12000);
+const tailChars = positiveInt(arg('--tail-chars', '6000'), 6000);
 const pluginPath = path.resolve(arg('--plugin', path.join(__dirname, 'index.js')));
 const dryRun = has('--dry-run');
 
